@@ -6,7 +6,6 @@ import DataUsageUI
 import FeatureNavigation
 import FeatureScreensUI
 import Foundation
-import GalleryUI
 import InAppSettings
 import FoundationUtils
 import HiddenChats
@@ -22,7 +21,6 @@ import TelegramMedia
 import TelegramMediaResources
 import TelegramTheme
 import TelegramUtils
-import WebAppUI
 
 private var freeSpaceNoticeTime: TimeInterval?
 

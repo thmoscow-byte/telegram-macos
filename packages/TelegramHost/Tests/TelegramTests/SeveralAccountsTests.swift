@@ -8,8 +8,10 @@ import NetworkPrimitives
 import Postbox
 import SwiftSignalKit
 import TelegramContext
-import TelegramCore
+@testable import TelegramCore
 import TelegramMedia
+import TelegramMediaResources
+import TelegramUtils
 @testable import TelegramStart
 import XCTest
 
@@ -159,5 +161,33 @@ final class SeveralAccountsTests: XCTestCase {
         let primary = try XCTUnwrap(left.primary)
         XCTAssertEqual(primary.peerId, person(1))
         XCTAssertEqual((value(primary.postbox.transaction { $0.getPeer(primary.peerId) }) ?? nil)?.debugDisplayTitle, "Person 1")
+        try checkThatOnlyTheClosedAccountStops(primary, other: left.accounts[1].1)
+    }
+
+    private func checkThatOnlyTheClosedAccountStops(_ account: Account, other: Account) throws {
+        let host = shared!, context = StartContext(account, shared: host, window: window, environment: LoomUIEnvironment { [libraries] in libraries!.context() })
+        let pages = LoomNavigationHost(LoomScreenHost(frame: .zero), window)
+        context.bindings = AccountContextBindings(rootNavigation: { pages })
+        addTeardownBlock { context.cleanup() }
+        installCalls(shared: { host }, accountContext: { $0 == account.id ? context : nil }, activeWindow: { [window] in window })
+        AppHooks.install { nil }
+        let calling = AppHooks.navigation.startPhoneCall(context, person(9), false)
+        defer { calling.dispose() }
+        let song = folder.appendingPathComponent("song.mp3")
+        try Data().write(to: song)
+        let wrapper = APSingleWrapper(resource: LocalFileReferenceMediaResource(localFilePath: song.path, randomId: 1), name: nil, performer: nil, duration: 1, id: 0)
+        host.show(APSingleResourceController(context: context, wrapper: wrapper, streamable: false), attachVisible: nil)
+        let arrives = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in host.hasActiveCall }, object: nil)
+        wait(for: [arrives], timeout: 30)
+
+        other.network.loggedOut?()
+        XCTAssertEqual(value(host.activeAccounts) { $0.accounts.count == 1 }?.accounts.map { $0.1.peerId }, [account.peerId])
+        XCTAssertTrue(host.hasActiveCall)
+        XCTAssertNotNil(host.getAudioPlayer())
+
+        _ = logoutFromAccount(id: account.id, accountManager: host.accountManager, alreadyLoggedOutRemotely: false).start()
+        XCTAssertNotNil(value(host.activeAccounts) { $0.accounts.isEmpty })
+        XCTAssertFalse(host.hasActiveCall)
+        XCTAssertNil(host.getAudioPlayer())
     }
 }
